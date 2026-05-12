@@ -1,0 +1,6 @@
+stages:
+  - checkout
+  - build
+  - test
+  - security
+  - deploy
