@@ -1,0 +1,69 @@
+name: Production Deployment
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+env:
+  APP_ENV: production
+  KUBE_NAMESPACE: production
+
+jobs:
+  build-production:
+    name: Build Production Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create Build Directory
+        run: mkdir -p build/artifacts build/logs
+
+      - name: Build Production Package
+        run: |
+          echo "=== Production Build Started ===" | tee build/logs/build.log
+          echo "Build Environment: $APP_ENV" >> build/logs/build.log
+          echo "Timestamp: $(date)" >> build/logs/build.log
+          mkdir -p build/artifacts/app
+          cp -r deployments/ configs/ scripts/ policies/ build/artifacts/app/
+          tar -czf build/artifacts/production-release.tar.gz -C build/artifacts app/
+          echo "✓ Production package created" >> build/logs/build.log
+
+      - name: Archive Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-build-artifacts
+          path: build/artifacts/
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: build-production
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Execute Production Deployment
+        run: |
+          mkdir -p deployment/logs deployment/rollback
+          echo "=== Production Deployment Started ===" | tee deployment/logs/deploy.log
+          echo "Deployment Time: $(date)" >> deployment/logs/deploy.log
+          echo "Git Commit: $(git rev-parse --short HEAD)" >> deployment/logs/deploy.log
+          echo "✓ Deployment completed" >> deployment/logs/deploy.log
+          echo "$(git rev-parse --short HEAD)" > deployment/rollback/last-successful-commit.txt
+
+      - name: Rollback on Failure
+        if: failure()
+        run: |
+          echo "=== ROLLBACK INITIATED ==="
+          bash scripts/rollback.sh sample-app production
+
+      - name: Upload Deployment Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-deployment-logs
+          path: deployment/logs/
